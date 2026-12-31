@@ -160,7 +160,10 @@ jobs:
           echo "Running in $PWD with umask $(umask): ${cmd[*]}"
           start=$(date +%s)
           # The exit code is the command's own: no pipe between it and $?.
-          "${cmd[@]}" > "$log" 2>&1
+          # Without the runner's file-command paths, the PR's code cannot set env, PATH or outputs
+          # for the later steps of this job.
+          env -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_OUTPUT -u GITHUB_STATE -u GITHUB_STEP_SUMMARY \
+            "${cmd[@]}" > "$log" 2>&1
           code=$?
           echo "exit=$code after $(( $(date +%s) - start )) s" | tee -a "$OUT/$CHECK.time"
           # The PR's output is data: stop the runner reading "::command::" lines in it.
