@@ -17,8 +17,9 @@ step() { local name=$1; shift; echo "=== $name: $*"; "$@"; local c=$?; echo "===
 
 cd "$REVIEW_SRC"
 echo "HEAD $(git rev-parse HEAD) uid $(id -u) umask $(umask) $(python3 --version)"
-step focused-python python3 -B -m unittest -v tests.test_deployment_diagram tests.test_s04_18_runbook \
-  tests.test_s04_19_preparation tests.test_s04_12_presentation tests.test_release_acceptance
+for p in test_deployment_diagram test_s04_18_runbook test_s04_19_preparation test_s04_12_presentation test_release_acceptance; do
+  step "focused-$p" python3 -B -m unittest discover -s tests -p "$p.py"
+done
 step mutants python3 -B "$HERE/mutants.py" "$REVIEW_SRC"
 
 # Node from the digest-pinned image, copied out as this user; then the checked npm.
@@ -41,7 +42,10 @@ cd "$REVIEW_SRC/apps/web"
 step npm-ci npm ci
 step typecheck npm run typecheck
 step test-unit npm run test:unit
-# The runner tests need certutil and Chromium, or two of them skip.
+# The runner tests need certutil and Chromium, or two of them skip. Ubuntu 24.04 blocks the
+# unprivileged user namespaces that Chromium's sandbox needs; lift that on this throwaway runner
+# so the tests run with the sandbox on, as the project requires.
+step userns sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 step runner-deps bash -c 'sudo apt-get install -y -q libnss3-tools >/dev/null && npx playwright install chromium >/dev/null && command -v certutil'
 node --test scripts/run-acceptance.test.mjs > "$T/runner.log" 2>&1; c=$?
 cat "$T/runner.log"
