@@ -84,7 +84,30 @@ gh run download <run-id> -R oubellaismail/CIRRUS -n review-summary -D /tmp/rc-<r
 
 ## Known differences from the local reference run
 
-See the table in the latest proving report. In short:
-- The runner's uid is 1001, not 1000.
-- Python is Ubuntu's 3.12.x, not the image's 3.12.13.
-- Timings differ.
+The run was proven on PR #216 at `881bf4a` against the local reference: a fresh Linux clone in `cirrus-s0219:real` with uid 1000 and umask 022. All counts and exit codes match:
+- focused tests 199 OK;
+- `validate` 0;
+- `ci` 0, with all four checks PASS;
+- render self-test 0;
+- suite 2318 tests, 246 skipped.
+
+These differences remain:
+
+| Difference | Runner | Reference | Effect |
+| --- | --- | --- | --- |
+| uid | 1001 | 1000 | Harmless at `881bf4a`: the counts are identical. A future test that hard-codes uid 1000 would differ. |
+| Python | Ubuntu 3.12.3, the same as upstream Foundation | 3.12.13 | Same minor version and identical counts. Harmless. |
+| Python packages | venv outside the checkout | global site-packages | The same four lock files and the same versions (psycopg 3.2.13, cv2 4.12.0, numpy 2.2.6). Harmless. |
+| Git refs | only `refs/pull/<pr>/head`, full history (632 commits at `881bf4a`) | full clone with every upstream branch | The secret scan reads only `rev-list HEAD`, so it scans the same history. A future check that reads `--all` or `origin/*` would differ. |
+| Environment | `CI` and `GITHUB_ACTIONS` set; `GITHUB_ENV`, `GITHUB_PATH`, `GITHUB_OUTPUT`, `GITHUB_STATE` and `GITHUB_STEP_SUMMARY` removed from the checked command | none | Identical counts at `881bf4a`. A test that branches on `CI` could behave differently here. |
+| Docker | runner's Docker 28.0.4 (amd64); images pulled anonymously by digest on each run | Docker Desktop VM on an Intel Mac (amd64) | Lint and Helm run from the digest-pinned images in both. Anonymous pulls could hit rate limits; that shows up as a failing check, never a false pass. |
+| Host `helm` | `/usr/local/bin/helm` (unpinned) on PATH | not present | Not used: `k8s_render.py` always runs Helm from the pinned image. |
+| Timing | about 6 min wall for all checks in parallel (`ci` and `suite` about 5.5 min each) | sequential | Harmless. |
+| Annotations | "Node.js 20 is deprecated" warning for the pinned checkout and upload-artifact | none | Harmless. Upstream pins the same checkout SHA. |
+
+## Trust model
+
+- The PR's own code runs in the check job as the runner user. A PR written to cheat could still change files that job later reads.
+- The run is therefore independent evidence for code a reviewer has read, not a sandbox against hostile code.
+- The run has no secrets and a read-only token, and it posts nothing anywhere.
+- Each job's log echo is wrapped in `::stop-commands::`, so `::warning::` and similar lines printed by tests stay as plain text.
