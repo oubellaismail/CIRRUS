@@ -142,7 +142,7 @@ jobs:
           command -v helm pg_ctl initdb postgres || true
       - name: Run ${{ matrix.check }}
         run: |
-          set -uo pipefail
+          set +e -uo pipefail  # the default shell is bash -e; record the exit code ourselves
           mkdir -p "$OUT"
           log="$OUT/$CHECK.log"
           cd "$SRC"
@@ -203,7 +203,7 @@ jobs:
         env:
           EXPECTED: ${{ needs.prepare.outputs.expected }}
         run: |
-          set -uo pipefail
+          set +e -uo pipefail  # the default shell is bash -e; record the exit code ourselves
           mkdir -p results
           python3 tools/review-tools/lib/summarize.py results "$EXPECTED" "$PR" "$SHA" summary
           code=$?
