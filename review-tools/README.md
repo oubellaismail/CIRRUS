@@ -1,0 +1,90 @@
+# review-check: the reviewer's gate on GitHub-hosted runners
+
+This branch (`review-runner` in `oubellaismail/CIRRUS`) holds only the reviewer's tooling. It
+holds no CIRRUS code. Each run fetches `refs/pull/<pr>/head` from `nine11-tech/CIRRUS` with
+full history and refuses to start if the head isn't exactly the `sha` you gave. It then runs
+each selected check in its own job, so the checks run in parallel.
+
+| Check | Command (in the PR checkout, `umask 022`) |
+| --- | --- |
+| `validate` | `make setup validate` |
+| `ci` | `make ci` (locks, lint, secrets, tests; Docker for ruff and shellcheck) |
+| `render-selftest` | `python3 -B scripts/checks/k8s_render.py --self-test` (Docker for Helm) |
+| `suite` | `python3 -m unittest discover -s tests` |
+| `extra` | `bash review-tools/<extra>`, only when `extra` is given |
+
+The toolchain follows upstream's Foundation `validate` job:
+- `ubuntu-24.04` with its system Python 3.12;
+- the checksum-pinned Terraform 1.17.1;
+- Docker from the runner;
+- every action pinned by SHA.
+
+The hash-locked Python packages are the same set as the local reference image (`cirrus-s0219:real`). They are installed in a venv outside the checkout, from these lock files: `tests/contracts`, `tests/kafka`, `services/attendance` and `services/recognition/experiments`.
+
+The workflow has `contents: read` only, has no secrets and uses `persist-credentials: false`. It never runs on push or pull_request. The fork's Actions settings allow only the three pinned actions it uses, and every upstream workflow is disabled in the fork.
+
+## Dispatch a run
+
+```bash
+gh workflow run review-check.yml -R oubellaismail/CIRRUS --ref review-runner \
+  -f pr=216 -f sha=881bf4ae145f4a935098ff2c26733b576f6d6fb2 \
+  -f checks=validate,ci,render-selftest,suite \
+  -f extra=examples/focused-tests.sh -f tag=review-216-881bf4a
+```
+
+- `checks` defaults to all four. Pass `checks=none` to run only `extra`.
+- `tag` is free text that goes into the run name, so a session can find its own run.
+
+## Find the run and wait for it
+
+`gh workflow run` prints the new run's URL. The run ID is the last part of that URL. If you lost the URL, look the run up by its tag:
+
+```bash
+gh run list -R oubellaismail/CIRRUS -w review-check.yml -b review-runner -L 20 \
+  --json databaseId,displayTitle,status,conclusion,url \
+  --jq '.[] | select(.displayTitle | contains("review-216-881bf4a"))'
+```
+
+Then wait for it to finish:
+
+```bash
+gh run watch <run-id> -R oubellaismail/CIRRUS --exit-status
+```
+
+`--exit-status` makes `gh run watch` exit non-zero when the run fails.
+
+## Read the results
+
+- The run page's summary shows a table with one row per check: its exit code and the test counts read from the log.
+- Each check job also adds the last lines of its log to the summary.
+
+The `review-summary` artifact has `summary.md` and `summary.json`, with every check's exit code. Download it with:
+
+```bash
+gh run download <run-id> -R oubellaismail/CIRRUS -n review-summary -D /tmp/rc-<run-id>
+```
+
+- `result-<check>` artifacts hold the full log, `result.json` and the `git status --porcelain --ignored` output after the check.
+- The exit codes come from the commands themselves, never through a pipe.
+- The counts are for reading only and never decide pass or fail.
+- The `summary` job fails if any check exited non-zero or recorded nothing, so the run's conclusion is the gate.
+
+## Add an extra script
+
+1. Add `review-tools/<area>/<name>.sh` on this branch and push it. Only this fork's `review-runner` branch; never upstream.
+2. The script runs with `bash` in the PR checkout. These variables are set:
+   - `REVIEW_SRC`: the checkout;
+   - `REVIEW_TOOLS`: this folder;
+   - `REVIEW_PR` and `REVIEW_SHA`.
+
+   The venv is on `PATH`.
+3. The script's exit code is the result. A mutant probe must say in its header that it is expected to exit non-zero, as `pr216/mutant-helper-true.sh` does. Exit code 3 there means the mutation could not be applied, not that the mutant was caught.
+4. The script changes only its own job's checkout. The other checks run in separate jobs on clean checkouts.
+5. Dispatch with `-f extra=<area>/<name>.sh`. Add `-f checks=none` to run the script alone.
+
+## Known differences from the local reference run
+
+See the table in the latest proving report. In short:
+- The runner's uid is 1001, not 1000.
+- Python is Ubuntu's 3.12.x, not the image's 3.12.13.
+- Timings differ.
