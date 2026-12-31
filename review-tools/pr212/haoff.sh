@@ -39,7 +39,7 @@ plain = k8s.helm(src)
 P, S = 'cirrus-postgres', 'cirrus-postgres-standby'
 cases = (  # (label, live member, confirmWriterChange, None if accepted else refusal text)
     ('the review case: live standby, HA off, no confirmation', S, '',
-     f'selects {S} as the writer, but these values declare {P}.'),
+     f'selects {S} as the writer, but HA is off'),
     ('a routine HA-off upgrade: live cirrus-postgres', P, '', None),
     ('promoting back with HA off, even confirmed (fail closed)', S, f'{S} to {P}',
      f'selects {S} as the writer, but HA is off'),
