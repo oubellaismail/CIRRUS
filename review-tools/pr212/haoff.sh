@@ -41,8 +41,9 @@ cases = (  # (label, live member, confirmWriterChange, None if accepted else ref
     ('the review case: live standby, HA off, no confirmation', S, '',
      f'selects {S} as the writer, but these values declare {P}.'),
     ('a routine HA-off upgrade: live cirrus-postgres', P, '', None),
-    ('promoting back with HA off, confirmed', S, f'{S} to {P}', None),
-    ('a confirmation left in with HA off', P, f'{S} to {P}', 'but the writer does not change'),
+    ('promoting back with HA off, even confirmed (fail closed)', S, f'{S} to {P}',
+     f'selects {S} as the writer, but HA is off'),
+    ('a confirmation left in with HA off, live cirrus-postgres', P, f'{S} to {P}', None),
 )
 for label, live, confirm, refusal in cases:
     shutil.rmtree(probe, ignore_errors=True)
@@ -54,8 +55,8 @@ for label, live, confirm, refusal in cases:
     template.write_text(text.replace(call, call.replace(lookup, fixed)), encoding='utf-8')
     status, out, err = k8s.helm(probe, override={'ha': {'postgres': {'confirmWriterChange': confirm}}})
     if refusal is None:
-        ok = status == 0 and (bool(confirm) or out == plain[1])
-        print(f'{label}: exit {status}, accepted{", output identical to the plain render" if not confirm else ""}: {ok}')
+        ok = status == 0 and out == plain[1]
+        print(f'{label}: exit {status}, accepted, output identical to the plain render: {ok}')
     else:
         ok = status != 0 and refusal in err
         print(f'{label}: exit {status}, refused for "{refusal}": {ok}')
