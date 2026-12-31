@@ -23,9 +23,12 @@ def load(root, name):
 
 k8s, k8s_dev = load(src, 'k8s_head'), load(dev, 'k8s_dev')
 failures = []
-for values in (k8s.VALUES, 'infrastructure/kubernetes/values-release.example.yaml'):
-    head, base = k8s.helm(src, values), k8s_dev.helm(dev, values)
-    same = head[0] == 0 and head == base
+# The release example carries placeholders the schema refuses; a documentation address fills the one
+# that blocks the render. Exit code and stdout are compared (stderr holds image-pull progress).
+release_fill = {'gateway': {'floatingIp': '203.0.113.10'}}
+for values, override in ((k8s.VALUES, None), ('infrastructure/kubernetes/values-release.example.yaml', release_fill)):
+    head, base = k8s.helm(src, values, override), k8s_dev.helm(dev, values, override)
+    same = head[0] == 0 and head[:2] == base[:2]
     print(f'HA-off render of {values}: exit {head[0]}/{base[0]}, {len(head[1])} bytes, identical to dev: {same}')
     if not same:
         failures.append(f'{values} differs from dev: {head[2][-800:]}')
@@ -51,7 +54,7 @@ for label, live, confirm, refusal in cases:
     template.write_text(text.replace(call, call.replace(lookup, fixed)), encoding='utf-8')
     status, out, err = k8s.helm(probe, override={'ha': {'postgres': {'confirmWriterChange': confirm}}})
     if refusal is None:
-        ok = status == 0 and (confirm or out == plain[1])
+        ok = status == 0 and (bool(confirm) or out == plain[1])
         print(f'{label}: exit {status}, accepted{", output identical to the plain render" if not confirm else ""}: {ok}')
     else:
         ok = status != 0 and refusal in err
