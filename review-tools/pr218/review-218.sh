@@ -49,7 +49,7 @@ step userns sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 step runner-deps bash -c 'sudo apt-get install -y -q libnss3-tools >/dev/null && npx playwright install chromium >/dev/null && command -v certutil'
 node --test scripts/run-acceptance.test.mjs > "$T/runner.log" 2>&1; c=$?
 cat "$T/runner.log"
-skipped=$(sed -n 's/^# skip \([0-9]*\)$/\1/p' "$T/runner.log")
+skipped=$(sed -n -E "s/^(# skip|ℹ skipped) ([0-9]+)\$/\\2/p" "$T/runner.log")
 echo "=== runner-tests exit=$c skipped=${skipped:-?}"
 results+=("runner-tests=$c" "runner-skipped=${skipped:-unknown}")
 [ "${skipped:-x}" = 0 ] || results+=("runner-skip-check=1")
