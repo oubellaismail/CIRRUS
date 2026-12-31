@@ -1,0 +1,22 @@
+name: review-check
+# Stub. GitHub dispatches a workflow only if its file is on the default branch, so this copy
+# exists to make `review-check.yml` dispatchable. The real workflow and its tools live on the
+# review-runner branch: always dispatch with `--ref review-runner`. See review-tools/README.md there.
+on:
+  workflow_dispatch:
+    inputs:
+      pr: {description: Upstream PR number, required: true, type: number}
+      sha: {description: Full 40-character PR head commit, required: true, type: string}
+      checks: {description: Checks, required: false, type: string, default: "validate,ci,render-selftest,suite"}
+      extra: {description: Script inside review-tools/, required: false, type: string, default: ""}
+      tag: {description: Free text for the run name, required: false, type: string, default: ""}
+permissions:
+  contents: read
+jobs:
+  wrong-ref:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: |
+          echo "::error::dispatch review-check with --ref review-runner; this default-branch copy is a stub"
+          exit 1
