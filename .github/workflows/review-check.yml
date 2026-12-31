@@ -163,15 +163,19 @@ jobs:
           "${cmd[@]}" > "$log" 2>&1
           code=$?
           echo "exit=$code after $(( $(date +%s) - start )) s" | tee -a "$OUT/$CHECK.time"
+          # The PR's output is data: stop the runner reading "::command::" lines in it.
+          stop_token=$(openssl rand -hex 16)
+          echo "::stop-commands::$stop_token"
           cat "$log"
+          echo "::$stop_token::"
           python3 "$TOOLS/review-tools/lib/record.py" "$CHECK" "$code" "$log" "$OUT"
           git -C "$SRC" status --porcelain --ignored > "$OUT/$CHECK.worktree" || true
           {
             echo "### $CHECK: exit $code"
             echo
-            echo '```'
+            echo '~~~~'
             tail -n 15 "$log"
-            echo '```'
+            echo '~~~~'
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
       - name: Upload result and log
