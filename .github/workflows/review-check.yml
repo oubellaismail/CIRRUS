@@ -24,11 +24,16 @@ on:
         type: string
         default: ""
       target:
-        description: "head: the PR head itself. merge: GitHub's merge of that head into the PR's current base"
+        description: "head: the PR head itself. merge: that head merged into the current tip of the base branch"
         required: false
         type: choice
         options: [head, merge]
         default: head
+      base:
+        description: Base branch for target=merge
+        required: false
+        type: string
+        default: dev
       tag:
         description: Optional free text added to the run name, to find this run
         required: false
@@ -41,6 +46,7 @@ env:
   PR: ${{ inputs.pr }}
   SHA: ${{ inputs.sha }}
   TARGET: ${{ inputs.target }}
+  BASE: ${{ inputs.base }}
 jobs:
   prepare:
     runs-on: ubuntu-24.04
@@ -113,18 +119,18 @@ jobs:
             exit 1
           fi
           if [[ "$TARGET" == merge ]]; then
-            # GitHub's test merge of this head into the PR's current base. It exists only while
-            # the PR merges cleanly; its second parent must be the verified head.
-            git -C "$SRC" fetch --no-tags --quiet "$UPSTREAM" "+refs/pull/$PR/merge:refs/heads/pr-merge" \
-              || { echo "::error::refs/pull/$PR/merge is missing: the PR does not merge cleanly"; exit 1; }
-            merge=$(git -C "$SRC" rev-parse --verify refs/heads/pr-merge^{commit})
-            second=$(git -C "$SRC" rev-parse --verify "$merge^2")
-            if [[ "$second" != "$SHA" ]]; then
-              echo "::error::refs/pull/$PR/merge merges $second, not the requested $SHA (GitHub may not have recomputed it yet)"
-              exit 1
-            fi
-            echo "merge commit $merge: base $(git -C "$SRC" rev-parse "$merge^1") + head $SHA"
-            git -C "$SRC" checkout -q --detach "$merge"
+            # Merge the verified head into the tip of the base branch as it is now. GitHub's own
+            # refs/pull/N/merge is recomputed lazily and can lag behind the base, so it is not used.
+            [[ "$BASE" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "$BASE" != *..* ]] \
+              || { echo "::error::base must be a plain branch name"; exit 1; }
+            git -C "$SRC" fetch --no-tags --quiet "$UPSTREAM" "+refs/heads/$BASE:refs/heads/base"
+            base=$(git -C "$SRC" rev-parse --verify refs/heads/base^{commit})
+            git -C "$SRC" checkout -q --detach "$base"
+            git -C "$SRC" -c user.name=review-check -c user.email=review-check@invalid \
+              merge --no-ff --no-edit --quiet "$SHA" \
+              || { echo "::error::head $SHA does not merge cleanly into $BASE at $base"; exit 1; }
+            merge=$(git -C "$SRC" rev-parse HEAD)
+            echo "merge commit $merge: base $BASE at $base + head $SHA"
           else
             git -C "$SRC" checkout -q --detach "$SHA"
           fi
