@@ -33,6 +33,7 @@ gh workflow run review-check.yml -R oubellaismail/CIRRUS --ref review-runner \
 ```
 
 - `checks` defaults to all four. Pass `checks=none` to run only `extra`.
+- `target` is `head` (default) or `merge`. `merge` tests GitHub's merge of the head into the PR's current base (`refs/pull/<pr>/merge`), after checking that its second parent is the given `sha`. It fails if the PR doesn't merge cleanly.
 - `tag` is free text that goes into the run name, so a session can find its own run.
 
 ## Find the run and wait for it

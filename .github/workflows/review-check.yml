@@ -1,7 +1,7 @@
 name: review-check
 # The reviewer's own gate for one upstream PR head, run on demand only. It never runs on push
 # or pull_request, has no secrets and reads nothing but public code. See review-tools/README.md.
-run-name: "review-check PR ${{ inputs.pr }} @ ${{ inputs.sha }} [${{ inputs.checks }}${{ inputs.extra && format(' + {0}', inputs.extra) || '' }}] ${{ inputs.tag }}"
+run-name: "review-check PR ${{ inputs.pr }} @ ${{ inputs.sha }} (${{ inputs.target }}) [${{ inputs.checks }}${{ inputs.extra && format(' + {0}', inputs.extra) || '' }}] ${{ inputs.tag }}"
 on:
   workflow_dispatch:
     inputs:
@@ -23,6 +23,12 @@ on:
         required: false
         type: string
         default: ""
+      target:
+        description: "head: the PR head itself. merge: GitHub's merge of that head into the PR's current base"
+        required: false
+        type: choice
+        options: [head, merge]
+        default: head
       tag:
         description: Optional free text added to the run name, to find this run
         required: false
@@ -34,6 +40,7 @@ env:
   UPSTREAM: https://github.com/nine11-tech/CIRRUS.git
   PR: ${{ inputs.pr }}
   SHA: ${{ inputs.sha }}
+  TARGET: ${{ inputs.target }}
 jobs:
   prepare:
     runs-on: ubuntu-24.04
@@ -105,7 +112,22 @@ jobs:
             echo "::error::refs/pull/$PR/head is $fetched, not the requested $SHA"
             exit 1
           fi
-          git -C "$SRC" checkout -q --detach "$SHA"
+          if [[ "$TARGET" == merge ]]; then
+            # GitHub's test merge of this head into the PR's current base. It exists only while
+            # the PR merges cleanly; its second parent must be the verified head.
+            git -C "$SRC" fetch --no-tags --quiet "$UPSTREAM" "+refs/pull/$PR/merge:refs/heads/pr-merge" \
+              || { echo "::error::refs/pull/$PR/merge is missing: the PR does not merge cleanly"; exit 1; }
+            merge=$(git -C "$SRC" rev-parse --verify refs/heads/pr-merge^{commit})
+            second=$(git -C "$SRC" rev-parse --verify "$merge^2")
+            if [[ "$second" != "$SHA" ]]; then
+              echo "::error::refs/pull/$PR/merge merges $second, not the requested $SHA (GitHub may not have recomputed it yet)"
+              exit 1
+            fi
+            echo "merge commit $merge: base $(git -C "$SRC" rev-parse "$merge^1") + head $SHA"
+            git -C "$SRC" checkout -q --detach "$merge"
+          else
+            git -C "$SRC" checkout -q --detach "$SHA"
+          fi
           [[ "$(git -C "$SRC" rev-parse --is-shallow-repository)" == false ]]
           echo "HEAD $(git -C "$SRC" rev-parse HEAD), $(git -C "$SRC" rev-list --count HEAD) commits"
       - name: Validate available Python baseline
